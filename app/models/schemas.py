@@ -22,12 +22,14 @@ class Question(BaseModel):
     id: str
     concept_id: str
     concept_name: str
+    chapter_id: Optional[str] = None
     title: str
     prompt: str
     text: Optional[str] = None
     options: List[QuestionOption]
     correct_option_id: Optional[str] = None
     difficulty: str = "medium"
+    category: str = "concept_application" # 'basic_understanding' | 'concept_application' | 'conceptual_reasoning' | 'prerequisite_understanding' | 'higher_order_thinking'
     benchmark_seconds: int = 120
     solution_steps: List[str] = []
 
@@ -71,6 +73,11 @@ class AssessmentSubmission(BaseModel):
     grade_level: int = 6
     subject: str = "Mathematics - Fractions"
     assessment_id: str = "diag_class6_math_01"
+    diagnostic_mode: Optional[str] = "chapter" # 'chapter' | 'concept'
+    chapter_id: Optional[str] = None
+    concept_id: Optional[str] = None
+    learning_difficulty_note: Optional[str] = None
+    is_reassessment: Optional[bool] = False
     evidence_list: List[QuestionTelemetry]
     moderator_override: Optional[bool] = None
 
@@ -79,13 +86,19 @@ class ConceptMasteryScore(BaseModel):
     concept_id: str
     concept_name: str
     score: float # 0.0 to 1.0
-    status: str # 'mastered' | 'developing' | 'weak'
+    status: str # 'mastered' | 'developing' | 'weak' | 'insufficient_evidence'
+    mastery_label: Optional[str] = None # 'Mastered' | 'Partially Understood' | 'Not Mastered' | 'Insufficient Evidence'
+    evidence_status: str = "sufficient" # 'sufficient' | 'insufficient_evidence'
     confidence: float # 0.0 to 1.0
     accuracy: float
     avg_time_seconds: int
     answer_changes: int
     detected_error_category: Optional[ErrorCategory] = None
+    error_patterns: List[str] = []
+    supporting_question_ids: List[str] = []
+    downstream_impact: List[str] = []
     prerequisite_gap: bool = False
+    priority_rank: int = 1
     reason: str
 
 # Step 4: Learning Trajectory / Risk Prediction
@@ -288,5 +301,38 @@ class EdgeCreateRequest(BaseModel):
     relation: str = "prerequisite_for"
     description: Optional[str] = None
     author: Optional[str] = "Teacher SME"
+
+# -------------------------------------------------------------
+# Learning Modules, Practice & Teacher Interventions
+# -------------------------------------------------------------
+class ModuleCompletionRequest(BaseModel):
+    user_id: str
+    module_id: str
+    concept_id: str
+    status: str = "completed" # 'pending' | 'in_progress' | 'completed'
+    progress_percent: int = 100
+
+class PracticeAttemptRequest(BaseModel):
+    user_id: str
+    module_id: str
+    concept_id: str
+    question_id: str
+    difficulty: str = "medium"
+    selected_option_id: str
+    is_correct: bool
+    time_spent_seconds: int = 30
+
+class TeacherInterventionRequest(BaseModel):
+    teacher_id: Optional[str] = None
+    teacher_name: str = "Faculty"
+    student_id: str
+    student_name: str
+    concept_id: str
+    report_id: Optional[str] = None
+    recommended_module_id: Optional[str] = None
+    observation: str
+    action_taken: Optional[str] = None
+    mastery_before: Optional[float] = 0.4
+    mastery_after: Optional[float] = None
 
 

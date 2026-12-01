@@ -6,7 +6,9 @@ from app.models.schemas import (
     RiskPrediction,
     PrescriptionItem,
     ImpactEvaluation,
-    ErrorCategory
+    ErrorCategory,
+    LearningDeliveryModule,
+    WorkedExample
 )
 from app.data.seed_data import CONCEPTS_DB, QUESTIONS_DB, LEARNING_MODULES_DB
 from app.services.mathpix_service import mathpix_service
@@ -80,22 +82,37 @@ class IntelligencePipelineEngine:
         }
 
         # ---------------------------------------------------------
-        # STAGE 2 & 3: Concept Intelligence Graph & Cognitive Diagnosis
+        # STAGE 2 & 3: Concept Intelligence Graph & Cognitive Diagnosis (CDE)
         # ---------------------------------------------------------
         diagnoses: List[ConceptMasteryScore] = []
         weak_concepts: List[str] = []
         prerequisite_gaps: List[str] = []
 
-        for cid, concept in CONCEPTS_DB.items():
-            c_evidence = evidence_by_concept.get(cid, [])
-            if not c_evidence:
-                continue
+        for cid, c_evidence in evidence_by_concept.items():
+            concept = CONCEPTS_DB.get(cid)
+            concept_name = concept.name if concept else cid.replace("_", " ").replace("-", " ").title()
+            mastery_threshold = concept.mastery_threshold if concept else 0.75
+            downstream = list(concept.downstream_impact) if concept and concept.downstream_impact else []
 
             c_total = len(c_evidence)
             c_correct = sum(1 for e in c_evidence if e.is_correct)
+            c_wrong = c_total - c_correct
             c_accuracy = c_correct / max(c_total, 1)
             c_time = sum(e.time_spent_seconds for e in c_evidence) // max(c_total, 1)
             c_changes = sum(e.answer_changes for e in c_evidence)
+            supporting_qids = [e.question_id for e in c_evidence]
+
+            # Collect error patterns from wrong answers
+            c_err_patterns: List[str] = []
+            for e in c_evidence:
+                if not e.is_correct:
+                    q_obj = QUESTIONS_DB.get(e.question_id)
+                    if q_obj:
+                        sel_opt = next((opt for opt in q_obj.options if opt.id == e.selected_option_id), None)
+                        if sel_opt and sel_opt.error_category:
+                            c_err_patterns.append(sel_opt.error_category.value)
+                    if not c_err_patterns:
+                        c_err_patterns.append("CONCEPTUAL_MISCONCEPTION")
 
             # Heuristic cognitive scoring formula
             time_factor = 0.15 if c_time < 60 else (0.05 if c_time > 100 else 0.10)
@@ -103,40 +120,86 @@ class IntelligencePipelineEngine:
             score = round((c_accuracy * 0.70) + (time_factor * c_accuracy) + (stability_factor * c_accuracy), 2)
             score = max(0.10, min(score, 0.98))
 
-            status = "mastered" if score >= concept.mastery_threshold else ("developing" if score >= 0.50 else "weak")
-            confidence = min(0.95, round(0.65 + (c_total * 0.10), 2))
-
-            # Prerequisite gap logic: Is this weak concept a prerequisite for other topics in the graph?
-            is_prereq_gap = False
-            reason = "Adequate conceptual grasp demonstrated."
-            detected_err = None
-
-            if status == "weak":
-                weak_concepts.append(concept.name)
-                # Check downstream graph dependencies
-                if concept.downstream_impact:
-                    is_prereq_gap = True
-                    prerequisite_gaps.append(concept.name)
-                    reason = f"CRITICAL PREREQUISITE GAP: Incomplete mastery blocks {', '.join(concept.downstream_impact)}."
+            # Evidence sufficiency check: avoid declaring a learning gap from a single wrong response
+            if c_total < 2 and c_wrong >= 1:
+                status = "insufficient_evidence"
+                mastery_label = "Insufficient Evidence"
+                evidence_status = "insufficient_evidence"
+                confidence = 0.45
+                is_prereq_gap = False
+                detected_err = None
+                reason = (
+                    f"Only {c_total} item assessed for {concept_name}. "
+                    f"Additional diagnostic evidence is required before declaring a confirmed learning gap."
+                )
+            else:
+                evidence_status = "sufficient"
+                confidence = min(0.96, round(0.65 + (c_total * 0.08), 2))
+                if score >= mastery_threshold:
+                    status = "mastered"
+                    mastery_label = "Mastered"
+                    is_prereq_gap = False
+                    detected_err = None
+                    reason = f"Strong mastery demonstrated across {c_total} items ({c_correct}/{c_total} correct)."
+                elif score >= 0.50:
+                    status = "developing"
+                    mastery_label = "Partially Understood"
+                    is_prereq_gap = False
+                    detected_err = ErrorCategory.CALCULATION_ARITHMETIC if c_wrong > 0 else None
+                    reason = (
+                        f"Partially understood ({c_correct}/{c_total} correct, avg {c_time}s). "
+                        f"Targeted practice will solidify fluency in {concept_name}."
+                    )
                 else:
-                    reason = f"Weakness identified in {concept.name}. Requires targeted remediation."
-                detected_err = ErrorCategory.PREREQUISITE_CONCEPT_GAP
-            elif status == "developing":
-                reason = f"Developing concept. Reinforcing fundamentals will build full fluency in {concept.name}."
+                    status = "weak"
+                    mastery_label = "Not Mastered"
+                    weak_concepts.append(concept_name)
+                    if downstream:
+                        is_prereq_gap = True
+                        prerequisite_gaps.append(concept_name)
+                        reason = (
+                            f"CONFIRMED PREREQUISITE GAP ({c_correct}/{c_total} correct on {', '.join(supporting_qids)}): "
+                            f"Blocks downstream mastery in {', '.join(downstream)}."
+                        )
+                    else:
+                        is_prereq_gap = False
+                        reason = (
+                            f"CONFIRMED LEARNING GAP ({c_correct}/{c_total} correct on {', '.join(supporting_qids)}): "
+                            f"Recurring error pattern detected in {concept_name}."
+                        )
+                    detected_err = ErrorCategory.PREREQUISITE_CONCEPT_GAP
 
             diagnoses.append(ConceptMasteryScore(
                 concept_id=cid,
-                concept_name=concept.name,
+                concept_name=concept_name,
                 score=score,
                 status=status,
+                mastery_label=mastery_label,
+                evidence_status=evidence_status,
                 confidence=confidence,
                 accuracy=round(c_accuracy, 2),
                 avg_time_seconds=c_time,
                 answer_changes=c_changes,
                 detected_error_category=detected_err,
+                error_patterns=list(set(c_err_patterns)),
+                supporting_question_ids=supporting_qids,
+                downstream_impact=downstream,
                 prerequisite_gap=is_prereq_gap,
+                priority_rank=1,
                 reason=reason
             ))
+
+        # Prioritize learning gaps by downstream impact, prerequisite blockage, and lowest mastery score
+        diagnoses.sort(
+            key=lambda x: (
+                not x.prerequisite_gap,
+                x.status != "weak",
+                -len(x.downstream_impact),
+                x.score
+            )
+        )
+        for rank_idx, d in enumerate(diagnoses, start=1):
+            d.priority_rank = rank_idx
 
         # ---------------------------------------------------------
         # STAGE 4: Learning Trajectory / Risk Prediction
@@ -209,6 +272,27 @@ class IntelligencePipelineEngine:
             module = LEARNING_MODULES_DB.get(p.concept_id)
             if module:
                 learning_delivery.append(module)
+            else:
+                learning_delivery.append(LearningDeliveryModule(
+                    concept_id=p.concept_id,
+                    concept_name=p.concept_name,
+                    micro_explanation=(
+                        f"{p.concept_name} is a foundational building block in {submission.subject}. "
+                        f"Review the core rule step-by-step before attempting multi-step problems."
+                    ),
+                    worked_examples=[
+                        WorkedExample(
+                            problem=f"Guided Example on {p.concept_name}",
+                            step_by_step=[
+                                "Step 1: Identify the given quantities and units.",
+                                f"Step 2: Apply the core principle of {p.concept_name}.",
+                                "Step 3: Verify that no prerequisite assumptions were skipped."
+                            ],
+                            solution="Verified step-by-step solution complete."
+                        )
+                    ],
+                    practice_questions=[]
+                ))
 
         # ---------------------------------------------------------
         # STAGE 8: Learning Impact (Simulated or Pre-to-Post Evaluation)

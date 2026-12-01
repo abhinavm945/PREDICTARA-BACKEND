@@ -66,9 +66,11 @@ class QuestionDB(Base):
     id = Column(String(100), primary_key=True) # e.g. 'q1'
     concept_id = Column(String(100), ForeignKey("concepts.id"), nullable=False)
     concept_name = Column(String(255), nullable=False)
+    chapter_id = Column(String(100), nullable=True)
     title = Column(String(255), nullable=False)
     prompt = Column(Text, nullable=False)
-    difficulty = Column(String(20), default="medium")
+    difficulty = Column(String(20), default="medium") # 'easy', 'medium', 'hard', 'advanced'
+    category = Column(String(60), default="concept_application") # 'basic_understanding', 'concept_application', 'conceptual_reasoning', 'prerequisite_understanding', 'higher_order_thinking'
     benchmark_seconds = Column(Integer, default=120)
     options = Column(JSON, default=list) # List of option objects with error taxonomies
     solution_steps = Column(JSON, default=list)
@@ -79,6 +81,11 @@ class AssessmentAttemptDB(Base):
     id = Column(String(36), primary_key=True, default=generate_uuid)
     user_id = Column(String(36), ForeignKey("users.id"), nullable=True)
     assessment_id = Column(String(100), default="diag_class6_math_01")
+    diagnostic_mode = Column(String(50), default="chapter") # 'chapter' | 'concept'
+    selected_chapter_id = Column(String(100), nullable=True)
+    selected_concept_id = Column(String(100), nullable=True)
+    learning_difficulty_note = Column(Text, nullable=True)
+    is_reassessment = Column(Boolean, default=False)
     status = Column(String(50), default="COMPLETED") # 'IN_PROGRESS', 'COMPLETED'
     started_at = Column(DateTime, default=datetime.utcnow)
     completed_at = Column(DateTime, default=datetime.utcnow)
@@ -175,4 +182,52 @@ class CurriculumRecordDB(Base):
     verification_notes = Column(Text, nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow)
+
+# =============================================================
+# LEARNING MODULES, PRACTICE ATTEMPTS & TEACHER INTERVENTIONS
+# =============================================================
+class ModuleCompletionDB(Base):
+    __tablename__ = "module_completions"
+
+    id = Column(String(36), primary_key=True, default=generate_uuid)
+    module_id = Column(String(100), nullable=False, index=True)
+    user_id = Column(String(36), ForeignKey("users.id"), nullable=False, index=True)
+    concept_id = Column(String(100), nullable=False, index=True)
+    status = Column(String(30), default="in_progress") # 'pending', 'in_progress', 'completed'
+    progress_percent = Column(Integer, default=0)
+    completed_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow)
+
+class PracticeAttemptDB(Base):
+    __tablename__ = "practice_attempts"
+
+    id = Column(String(36), primary_key=True, default=generate_uuid)
+    user_id = Column(String(36), ForeignKey("users.id"), nullable=False, index=True)
+    module_id = Column(String(100), nullable=False, index=True)
+    concept_id = Column(String(100), nullable=False, index=True)
+    question_id = Column(String(100), nullable=False)
+    difficulty = Column(String(20), default="medium") # 'easy', 'medium', 'hard', 'advanced'
+    selected_option_id = Column(String(100), nullable=False)
+    is_correct = Column(Boolean, nullable=False)
+    is_first_attempt = Column(Boolean, default=True)
+    time_spent_seconds = Column(Integer, default=30)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+class TeacherInterventionDB(Base):
+    __tablename__ = "teacher_interventions"
+
+    id = Column(String(36), primary_key=True, default=generate_uuid)
+    teacher_id = Column(String(36), nullable=True)
+    teacher_name = Column(String(255), default="Faculty")
+    student_id = Column(String(36), nullable=False, index=True)
+    student_name = Column(String(255), nullable=False)
+    concept_id = Column(String(100), nullable=False, index=True)
+    report_id = Column(String(36), nullable=True)
+    recommended_module_id = Column(String(100), nullable=True)
+    observation = Column(Text, nullable=False)
+    action_taken = Column(Text, nullable=True)
+    mastery_before = Column(Float, default=0.4)
+    mastery_after = Column(Float, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
 

@@ -1,6 +1,7 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from app.api.routes import router
+from app.api.platform_routes import platform_router
 from app.core.config import settings
 
 from contextlib import asynccontextmanager
@@ -50,6 +51,8 @@ app.add_middleware(
 
 app.include_router(router, prefix=settings.API_V1_STR)
 app.include_router(router, prefix="/api")
+app.include_router(platform_router, prefix=settings.API_V1_STR)
+app.include_router(platform_router, prefix="/api")
 
 @app.get("/")
 def health_check():

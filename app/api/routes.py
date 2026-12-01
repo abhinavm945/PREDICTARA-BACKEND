@@ -460,6 +460,11 @@ def evaluate_assessment(submission: AssessmentSubmission, db: Session = Depends(
         attempt = AssessmentAttemptDB(
             user_id=target_user.id if target_user else "usr_student_01",
             assessment_id=submission.assessment_id,
+            diagnostic_mode=submission.diagnostic_mode or "chapter",
+            selected_chapter_id=submission.chapter_id,
+            selected_concept_id=submission.concept_id,
+            learning_difficulty_note=submission.learning_difficulty_note,
+            is_reassessment=bool(submission.is_reassessment),
             status="COMPLETED",
             total_time_spent_seconds=sum(e.time_spent_seconds for e in submission.evidence_list)
         )

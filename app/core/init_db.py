@@ -25,6 +25,19 @@ def seed_database():
             except Exception:
                 db.rollback()
 
+        # Safe schema migration for assessment_attempts and questions columns
+        try:
+            db.execute(text("ALTER TABLE assessment_attempts ADD COLUMN IF NOT EXISTS diagnostic_mode VARCHAR(50) DEFAULT 'chapter';"))
+            db.execute(text("ALTER TABLE assessment_attempts ADD COLUMN IF NOT EXISTS selected_chapter_id VARCHAR(100);"))
+            db.execute(text("ALTER TABLE assessment_attempts ADD COLUMN IF NOT EXISTS selected_concept_id VARCHAR(100);"))
+            db.execute(text("ALTER TABLE assessment_attempts ADD COLUMN IF NOT EXISTS learning_difficulty_note TEXT;"))
+            db.execute(text("ALTER TABLE assessment_attempts ADD COLUMN IF NOT EXISTS is_reassessment BOOLEAN DEFAULT FALSE;"))
+            db.execute(text("ALTER TABLE questions ADD COLUMN IF NOT EXISTS chapter_id VARCHAR(100);"))
+            db.execute(text("ALTER TABLE questions ADD COLUMN IF NOT EXISTS category VARCHAR(60) DEFAULT 'concept_application';"))
+            db.commit()
+        except Exception:
+            db.rollback()
+
         # Seed default school
         school = db.query(SchoolDB).filter_by(code="DEMO_SCH_01").first()
         if not school:
