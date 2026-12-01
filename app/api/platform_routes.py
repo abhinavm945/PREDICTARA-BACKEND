@@ -449,7 +449,10 @@ def get_student_dashboard(user_id: str, db: Session = Depends(get_db)):
 
 
 @platform_router.get("/teacher/analytics")
-def get_teacher_learning_analytics(db: Session = Depends(get_db)):
+def get_teacher_learning_analytics(
+    subject: Optional[str] = Query(None),
+    db: Session = Depends(get_db),
+):
     """
     Class-wise Teacher Dashboard & Learning Analytics:
     - Concept-wise learning gaps across the class
@@ -458,6 +461,20 @@ def get_teacher_learning_analytics(db: Session = Depends(get_db)):
     - Module effectiveness & weekly progress summary
     """
     reports = db.query(DiagnosticReportDB).order_by(DiagnosticReportDB.created_at.desc()).all()
+    if subject and subject.lower() != "all":
+        subj_lower = subject.lower()
+        filtered_reports = []
+        for r in reports:
+            combined_text = " ".join([
+                r.student_report or "",
+                r.teacher_report or "",
+                r.admin_summary or "",
+                " ".join(r.weak_concepts or []),
+            ]).lower()
+            if subj_lower in combined_text or (subj_lower == "mathematics" and "fraction" in combined_text):
+                filtered_reports.append(r)
+        reports = filtered_reports
+
     completions = db.query(ModuleCompletionDB).all()
     interventions = db.query(TeacherInterventionDB).order_by(TeacherInterventionDB.created_at.desc()).all()
 
@@ -557,6 +574,29 @@ def create_teacher_intervention(payload: TeacherInterventionRequest, db: Session
         "status": "CREATED",
         "intervention_id": iv.id,
         "created_at": iv.created_at.isoformat() if iv.created_at else None,
+    }
+
+
+@platform_router.patch("/teacher/interventions/{intervention_id}/outcome")
+def update_intervention_outcome(
+    intervention_id: str,
+    mastery_after: float = Query(..., ge=0.0, le=1.0),
+    action_taken: Optional[str] = Query(None),
+    db: Session = Depends(get_db),
+):
+    """Updates post-intervention mastery score to track student improvement."""
+    iv = db.query(TeacherInterventionDB).filter_by(id=intervention_id).first()
+    if not iv:
+        return {"status": "NOT_FOUND"}
+    iv.mastery_after = mastery_after
+    if action_taken:
+        iv.action_taken = action_taken
+    db.commit()
+    return {
+        "status": "UPDATED",
+        "intervention_id": iv.id,
+        "mastery_before": iv.mastery_before,
+        "mastery_after": iv.mastery_after,
     }
 
 
