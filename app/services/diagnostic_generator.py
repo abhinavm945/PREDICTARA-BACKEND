@@ -129,6 +129,7 @@ def _resolve_chapter_concepts(
 
 def _build_generated_question(
     idx: int,
+    cat_idx: int,
     concept: Dict[str, Any],
     category: str,
     difficulty: str,
@@ -136,7 +137,7 @@ def _build_generated_question(
     grade: int,
     chapter_id: Optional[str]
 ) -> Question:
-    """Builds a structured, misconception-tagged question mapped to a CIG concept_id."""
+    """Builds a unique, misconception-tagged question mapped to a CIG concept_id."""
     cid = concept["id"]
     cname = concept["name"]
     desc = (concept.get("description") or cname).strip()
@@ -144,104 +145,156 @@ def _build_generated_question(
     qid = f"diag_gen_{cid}_{category}_{idx}"
 
     is_science = "science" in subject.lower()
-    if category == "basic_understanding":
-        prompt = (
-            f"[{cat_label}] Which statement best defines the core idea of '{cname}' in Class {grade} {subject}?"
-        )
-        correct_text = f"It explains {desc[:90].rstrip('.')} accurately using foundational principles."
-        opt_a_text = "It relies only on memorizing final answers without checking underlying relationships."
-        opt_c_text = f"It applies only to unrelated topics outside {subject}."
-        opt_d_text = "It ignores unit consistency and foundational definitions."
-    elif category == "prerequisite_understanding":
-        prompt = (
-            f"[{cat_label}] Before solving advanced problems in '{cname}', which foundational prerequisite must be verified first?"
-        )
-        correct_text = f"Confirming the underlying relationship and unit/representation rules behind {cname}."
-        opt_a_text = "Skipping intermediate steps and combining values directly."
-        opt_c_text = "Reversing the numerator/denominator or cause/effect order."
-        opt_d_text = "Guessing based on surface numbers without checking conditions."
-    elif category == "conceptual_reasoning":
-        prompt = (
-            f"[{cat_label}] A student claims a shortcut works for every '{cname}' problem without checking conditions. How should you evaluate this?"
-        )
-        correct_text = f"Test the reasoning against {cname} principles to verify whether the condition actually holds."
-        opt_a_text = "Accept the shortcut whenever the numbers look similar."
-        opt_c_text = "Apply the opposite operation without checking the problem statement."
-        opt_d_text = "Change the given values so the shortcut fits."
-    elif category == "higher_order_thinking":
-        prompt = (
-            f"[{cat_label}] In a multi-step Class {grade} {subject} scenario combining '{cname}' with real-world constraints, what is the most reliable strategy?"
-        )
-        correct_text = f"Break the problem into prerequisite sub-steps, validate each constraint, and verify the result."
-        opt_a_text = "Combine all quantities in one step without checking units or prerequisites."
-        opt_c_text = "Use a single memorized formula regardless of changing constraints."
-        opt_d_text = "Estimate quickly without checking intermediate steps."
-    else:
-        prompt = (
-            f"[{cat_label}] When applying '{cname}' to solve a Class {grade} {subject} problem, which step prevents the most common error?"
-        )
-        correct_text = (
-            f"Aligning representations/units and verifying each step against {cname} rules."
-            if not is_science
-            else f"Controlling variables and matching observations to the scientific principle of {cname}."
-        )
-        opt_a_text = "Combining values directly without checking alignment or conditions."
-        opt_c_text = "Swapping the key terms or variables mid-calculation."
-        opt_d_text = "Skipping verification to finish faster."
 
-    options = [
-        QuestionOption(
-            id=f"{qid}_a",
-            key="A",
-            text=opt_a_text,
-            is_correct=False,
-            error_category=ErrorCategory.PREREQUISITE_CONCEPT_GAP,
-            error_code=f"ERR_PREREQ_{cid.upper()[:12]}",
-            rationale="Skipped prerequisite verification step.",
+    science_lenses = [
+        "Observation & Curiosity",
+        "Asking Questions & Forming Hypotheses",
+        "Designing Fair Tests & Experiments",
+        "Recording & Interpreting Evidence",
+        "Connecting Science to Everyday Life",
+    ]
+    math_lenses = [
+        "Core Definition & Properties",
+        "Visual Models & Representations",
+        "Step-by-Step Procedural Accuracy",
+        "Detecting & Fixing Common Errors",
+        "Real-World Problem Solving",
+    ]
+    lens = (science_lenses if is_science else math_lenses)[cat_idx % 5]
+
+    if category == "basic_understanding":
+        prompts = [
+            f"[{cat_label} • {lens}] What is the primary goal of '{cname}' in Class {grade} {subject}?",
+            f"[{cat_label} • {lens}] Which statement accurately describes a key principle of '{cname}'?",
+            f"[{cat_label} • {lens}] When first learning '{cname}', which foundational idea should you remember?",
+            f"[{cat_label} • {lens}] How does '{cname}' help us make sense of problems in {subject}?",
+            f"[{cat_label} • {lens}] Which example best illustrates '{cname}' in an everyday Class {grade} context?",
+        ]
+        corrects = [
+            f"It builds structured understanding of {desc[:75].rstrip('.')} using clear evidence.",
+            f"It connects careful observation and core rules to explain how {cname} works.",
+            f"It emphasizes understanding why each step works rather than memorizing answers.",
+            f"It provides a systematic way to test ideas and verify results in {subject}.",
+            f"Applying {cname} step-by-step to explain or check a real-world situation.",
+        ]
+    elif category == "prerequisite_understanding":
+        prompts = [
+            f"[{cat_label} • {lens}] Before tackling '{cname}', which foundational skill must be checked first?",
+            f"[{cat_label} • {lens}] Why is verifying prerequisite ideas essential before solving '{cname}' tasks?",
+            f"[{cat_label} • {lens}] A learner struggles with '{cname}' due to a missing earlier skill. Which habit fixes this?",
+            f"[{cat_label} • {lens}] Which baseline check ensures you are ready for '{cname}'?",
+        ]
+        corrects = [
+            f"Confirming basic definitions, units, and relationships needed for {cname}.",
+            f"Because gaps in earlier concepts cause predictable errors when scaling up to {cname}.",
+            f"Reviewing the underlying foundational rule with a simple concrete example first.",
+            f"Checking that all starting quantities and conditions are clearly identified.",
+        ]
+    elif category == "conceptual_reasoning":
+        prompts = [
+            f"[{cat_label} • {lens}] A classmate claims a shortcut always works for '{cname}' without checking conditions. How do you evaluate this?",
+            f"[{cat_label} • {lens}] Two students get different answers on a '{cname}' task. What is the best way to find who is right?",
+            f"[{cat_label} • {lens}] If one condition in a '{cname}' problem changes, what should you expect?",
+            f"[{cat_label} • {lens}] Why is explaining 'why' as important as getting the final answer in '{cname}'?",
+        ]
+        corrects = [
+            f"Test the shortcut against {cname} principles to check whether the condition actually holds.",
+            f"Compare each student's intermediate steps against the core rule of {cname}.",
+            f"Re-evaluate the relationship because changing conditions can alter the outcome.",
+            f"Strong reasoning ensures you can transfer {cname} to unfamiliar problems accurately.",
+        ]
+    elif category == "higher_order_thinking":
+        prompts = [
+            f"[{cat_label} • {lens}] In a multi-step Class {grade} {subject} challenge combining '{cname}' with real-world constraints, what is the strongest approach?",
+            f"[{cat_label} • {lens}] Suppose an experiment or calculation in '{cname}' gives an unexpected result. What should a good problem-solver do next?",
+        ]
+        corrects = [
+            f"Decompose the challenge into prerequisite sub-steps, test each constraint, and verify the final result.",
+            f"Inspect the assumptions, check for hidden variables or step errors, and re-test systematically.",
+        ]
+    else:
+        prompts = [
+            f"[{cat_label} • {lens}] When applying '{cname}' to a Class {grade} {subject} task, which step prevents the most common mistake?",
+            f"[{cat_label} • {lens}] During a hands-on '{cname}' activity, what should you check before recording your final conclusion?",
+            f"[{cat_label} • {lens}] Which action shows accurate application of '{cname}' in practice?",
+            f"[{cat_label} • {lens}] If a problem in '{cname}' involves multiple pieces of data, how should you organize them?",
+            f"[{cat_label} • {lens}] What is the smartest way to double-check your solution on a '{cname}' question?",
+        ]
+        corrects = [
+            f"Aligning variables/units carefully and checking each step against {cname} principles.",
+            f"Confirming that your observations and intermediate steps match the rules of {cname}.",
+            f"Applying the {cname} method consistently while keeping track of units and conditions.",
+            f"List the knowns and unknowns clearly, then apply {cname} one step at a time.",
+            f"Plug your result back into the original scenario to verify it makes logical sense.",
+        ]
+
+    prompt = prompts[cat_idx % len(prompts)]
+    correct_text = corrects[cat_idx % len(corrects)]
+
+    distractor_sets = [
+        (
+            "Memorize only the final keyword without checking how it applies.",
+            "Ignore units, conditions, or earlier foundational steps.",
+            "Guess quickly based on whichever phrase looks longest.",
         ),
-        QuestionOption(
-            id=f"{qid}_b",
-            key="B",
-            text=correct_text,
-            is_correct=True,
-            rationale=f"Demonstrates sound {cat_label.lower()} of {cname}.",
+        (
+            "Combine unrelated numbers or facts directly without checking rules.",
+            "Reverse the cause-and-effect or numerator-and-denominator order.",
+            "Skip verification steps to finish as fast as possible.",
         ),
-        QuestionOption(
-            id=f"{qid}_c",
-            key="C",
-            text=opt_c_text,
-            is_correct=False,
-            error_category=ErrorCategory.MISCONCEPTION_REPRESENTATION,
-            error_code=f"ERR_MISCON_{cid.upper()[:12]}",
-            rationale="Conceptual representation or inversion error.",
-        ),
-        QuestionOption(
-            id=f"{qid}_d",
-            key="D",
-            text=opt_d_text,
-            is_correct=False,
-            error_category=ErrorCategory.IMPULSIVE_GUESS,
-            error_code=f"ERR_IMPULSE_{cid.upper()[:12]}",
-            rationale="Impulsive heuristic without validation.",
+        (
+            "Assume every problem uses the exact same shortcut regardless of context.",
+            "Change the given problem values to make an easy answer fit.",
+            "Copy a pattern from an unrelated chapter without checking.",
         ),
     ]
+    d1, d2, d3 = distractor_sets[(idx - 1) % len(distractor_sets)]
+
+    # Rotate correct option position (A, B, C, D) across questions
+    raw_opts = [
+        (correct_text, True, None, None, f"Demonstrates sound {cat_label.lower()} ({lens}) in {cname}."),
+        (d1, False, ErrorCategory.PREREQUISITE_CONCEPT_GAP, f"ERR_PREREQ_{cid.upper()[:10]}", "Skipped prerequisite verification step."),
+        (d2, False, ErrorCategory.MISCONCEPTION_REPRESENTATION, f"ERR_MISCON_{cid.upper()[:10]}", "Conceptual representation or inversion error."),
+        (d3, False, ErrorCategory.IMPULSIVE_GUESS, f"ERR_IMPULSE_{cid.upper()[:10]}", "Impulsive heuristic without validation."),
+    ]
+    shift = (idx - 1) % 4
+    rotated = raw_opts[-shift:] + raw_opts[:-shift] if shift else raw_opts
+
+    keys = ["A", "B", "C", "D"]
+    options: List[QuestionOption] = []
+    correct_opt_id = f"{qid}_a"
+    for k_idx, (txt, is_corr, err_cat, err_code, rat) in enumerate(rotated):
+        opt_id = f"{qid}_{keys[k_idx].lower()}"
+        if is_corr:
+            correct_opt_id = opt_id
+        options.append(
+            QuestionOption(
+                id=opt_id,
+                key=keys[k_idx],
+                text=txt,
+                is_correct=is_corr,
+                error_category=err_cat,
+                error_code=err_code,
+                rationale=rat,
+            )
+        )
 
     return Question(
         id=qid,
         concept_id=cid,
         concept_name=cname,
         chapter_id=chapter_id,
-        title=f"Q{idx}: {cname} ({cat_label})",
+        title=f"Q{idx}: {lens} ({cat_label})",
         prompt=prompt,
         text=prompt,
         options=options,
-        correct_option_id=f"{qid}_b",
+        correct_option_id=correct_opt_id,
         difficulty=difficulty,
         category=category,
         benchmark_seconds=75 if difficulty == "easy" else (110 if difficulty == "medium" else 140),
         solution_steps=[
-            f"Identify the target concept: {cname}.",
-            f"Verify prerequisite rule: {desc[:110]}.",
+            f"Focus lens: {lens} within {cname}.",
+            f"Verify core principle: {desc[:110]}.",
             f"Correct choice: {correct_text}",
         ],
     )
@@ -326,6 +379,7 @@ def generate_diagnostic_questions(
                 questions.append(
                     _build_generated_question(
                         idx=q_counter,
+                        cat_idx=i,
                         concept=c_obj,
                         category=category,
                         difficulty=diff,
