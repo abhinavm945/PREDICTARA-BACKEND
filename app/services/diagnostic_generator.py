@@ -171,7 +171,7 @@ def _build_generated_question(
             f"[{cat_label} • {lens}] Which example best illustrates '{cname}' in an everyday Class {grade} context?",
         ]
         corrects = [
-            f"It builds structured understanding of {desc[:75].rstrip('.')} using clear evidence.",
+            f"It builds structured understanding of {cname} using clear evidence and core principles.",
             f"It connects careful observation and core rules to explain how {cname} works.",
             f"It emphasizes understanding why each step works rather than memorizing answers.",
             f"It provides a systematic way to test ideas and verify results in {subject}.",
